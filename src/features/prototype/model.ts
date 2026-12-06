@@ -104,6 +104,16 @@ export const nextStages: Record<Stage, Stage[]> = {
   withdrawn: [],
   hired: [],
 };
+export const projectEvidenceSchema = z.object({
+  form: z.enum(["standard", "question"]).optional(),
+  own: text.max(1200),
+  team: text.max(1200),
+  example: text.max(1200),
+  ai: text.max(2000),
+  aiAnswers: z.array(text.max(600)).length(3).optional(),
+});
+export type ProjectEvidence = z.infer<typeof projectEvidenceSchema>;
+
 const applicationSchema = z.object({
   id,
   candidateId: id,
@@ -113,6 +123,7 @@ const applicationSchema = z.object({
   candidateName: shortText,
   cv: text.min(20),
   answer: text.min(MIN_APPLICATION_ANSWER_LENGTH),
+  projectEvidence: projectEvidenceSchema.optional(),
   sourceNotes: text,
   generatedAnswer: text,
   score: z.number().int().min(0).max(100),
@@ -128,6 +139,7 @@ const draftSchema = z.object({
   jobId: id,
   notes: text,
   generated: text,
+  projectEvidence: projectEvidenceSchema.optional(),
   answer: text,
 });
 export const stateSchema = z
@@ -166,10 +178,10 @@ export const stateSchema = z
       if (
         !candidates.has(a.candidateId) ||
         jobs.get(a.jobId)?.companyId !== a.companyId ||
-        keys.has(key)
+        (a.stage !== "withdrawn" && keys.has(key))
       )
         problem("Invalid application reference");
-      keys.add(key);
+      if (a.stage !== "withdrawn") keys.add(key);
       if (a.events[0]?.stage !== "submitted" || a.events.at(-1)?.stage !== a.stage)
         problem("Invalid application history");
       for (let i = 1; i < a.events.length; i++) {
@@ -201,7 +213,14 @@ export type Action =
   | { type: "select_person"; id: string | null }
   | { type: "profile"; value: z.infer<typeof profileSchema> }
   | { type: "toggle_saved"; jobId: string }
-  | { type: "draft"; jobId: string; notes: string; generated: string; answer: string }
+  | {
+      type: "draft";
+      jobId: string;
+      notes: string;
+      generated: string;
+      answer: string;
+      projectEvidence?: ProjectEvidence;
+    }
   | {
       type: "submit";
       jobId: string;
@@ -209,6 +228,7 @@ export type Action =
       generated: string;
       answer: string;
       consent: boolean;
+      projectEvidence?: ProjectEvidence;
     }
   | { type: "stage"; applicationId: string; stage: Stage; note: string }
   | { type: "withdraw"; applicationId: string }
@@ -296,7 +316,11 @@ export function transition(
     const job = s.jobs.find((x) => x.id === action.jobId && x.publicationStatus === "published");
     if (!job) return fail("Oferta nie jest dostępna.");
     if (!action.consent) fail("Zatwierdź treść i zgodę na przesłanie aplikacji.");
-    if (s.applications.some((x) => x.candidateId === p.id && x.jobId === job.id))
+    if (
+      s.applications.some(
+        (x) => x.candidateId === p.id && x.jobId === job.id && x.stage !== "withdrawn",
+      )
+    )
       fail("Aplikacja na tę ofertę została już wysłana.");
     s.applications.push(
       applicationSchema.parse({
@@ -308,6 +332,7 @@ export function transition(
         candidateName: p.name,
         cv: p.cv,
         answer: action.answer,
+        projectEvidence: action.projectEvidence,
         sourceNotes: action.notes,
         generatedAnswer: action.generated,
         score: p.exampleScore,

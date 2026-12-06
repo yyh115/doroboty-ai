@@ -1,3 +1,4 @@
+import { t2Questions } from "./case-forge-data";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { CheckCircle2, FileText } from "lucide-react";
@@ -26,7 +27,7 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 export function PersonPicker() {
-  const { state, run } = usePrototype();
+  const { state, run, sharedDemo } = usePrototype();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = params.get("next");
@@ -36,6 +37,14 @@ export function PersonPicker() {
       ? state.people.filter((person) => person.role === audience)
       : state.people;
   const safeNext = next && /^\/(?!\/)/.test(next) && !next.startsWith("/auth") ? next : null;
+  if (sharedDemo)
+    return currentPerson(state) ? (
+      <Navigate to="/app" replace />
+    ) : (
+      <a className={buttonVariants()} href="/__shared-demo?login=1">
+        Zaloguj się do demo
+      </a>
+    );
   return (
     <section className="prototype-section max-w-4xl">
       <h1>Wybierz osobę</h1>
@@ -231,11 +240,32 @@ export function SavedPage() {
 }
 export function ApplyPage() {
   const { slug } = useParams();
-  const { state, run } = usePrototype();
+  const { state, run, runApplication } = usePrototype();
   const person = currentPerson(state)!;
   const navigate = useNavigate();
   const job = publishedJobs(state).find((x) => x.slug === slug);
   const draft = state.drafts.find((x) => x.jobId === job?.id && x.candidateId === person.id);
+  const supportsProjectEvidence = job?.slug === "ai-product-manager";
+  const [pilotParams] = useSearchParams();
+  const formParam = pilotParams.get("formularz");
+  const standardForm = formParam
+    ? formParam === "standardowy"
+    : draft?.projectEvidence?.form === "standard";
+
+  const canLoadAnnaExample =
+    person.id === "candidate-anna" && supportsProjectEvidence && !standardForm;
+
+  const [evidence, setEvidence] = useState(
+    draft?.projectEvidence ?? { own: "", team: "", example: "", ai: "", aiAnswers: undefined },
+  );
+  const projectEvidence = supportsProjectEvidence
+    ? {
+        ...evidence,
+        ai: standardForm ? "" : evidence.ai,
+        aiAnswers: standardForm ? undefined : evidence.aiAnswers,
+        form: standardForm ? ("standard" as const) : ("question" as const),
+      }
+    : undefined;
   const notes = draft?.notes ?? "";
   const generated = draft?.generated ?? "";
   const [answer, setAnswer] = useState(draft?.answer ?? "");
@@ -258,7 +288,7 @@ export function ApplyPage() {
   const consentInvalid = attempted && !consent;
   if (!job) return <NotFound />;
   const existing = state.applications.find(
-    (x) => x.jobId === job.id && x.candidateId === person.id,
+    (x) => x.jobId === job.id && x.candidateId === person.id && x.stage !== "withdrawn",
   );
   if (existing && !submitted)
     return (
@@ -269,7 +299,7 @@ export function ApplyPage() {
         </Link>
       </section>
     );
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     if (submittedOnce.current) return;
     setAttempted(true);
@@ -281,13 +311,26 @@ export function ApplyPage() {
       document.getElementById("application-consent")?.focus();
       return;
     }
-    if (run({ type: "submit", jobId: job!.id, notes, generated, answer, consent })) {
+    const origin = sendButton.current?.getBoundingClientRect();
+    if (
+      await runApplication({
+        type: "submit",
+        jobId: job!.id,
+        notes,
+        generated,
+        answer,
+        consent,
+        projectEvidence,
+      })
+    ) {
       submittedOnce.current = true;
       setSubmitted(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        const rect = sendButton.current?.getBoundingClientRect();
-        if (rect)
-          setConfettiOrigin({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+        if (origin)
+          setConfettiOrigin({
+            x: origin.left + origin.width / 2,
+            y: origin.top + origin.height / 2,
+          });
       }
     }
   }
@@ -297,6 +340,26 @@ export function ApplyPage() {
       <header className="application-header">
         <h1>Aplikuj na ofertę</h1>
         <p>Sprawdź ofertę i opowiedz, dlaczego pasujesz do tej roli.</p>
+        {supportsProjectEvidence && (
+          <nav aria-label="Wariant formularza w prototypie" className="mt-4 flex flex-wrap gap-2">
+            <Link
+              aria-current={standardForm ? "page" : undefined}
+              onClick={() => setConsent(false)}
+              className={buttonVariants({ variant: standardForm ? "default" : "outline" })}
+              to="?formularz=standardowy"
+            >
+              Bez pytania T2
+            </Link>
+            <Link
+              aria-current={!standardForm ? "page" : undefined}
+              onClick={() => setConsent(false)}
+              className={buttonVariants({ variant: standardForm ? "outline" : "default" })}
+              to="?formularz=z-pytaniem"
+            >
+              Z pytaniem T2
+            </Link>
+          </nav>
+        )}
       </header>
       <div className="application-layout">
         <ApplicationOfferPreview job={job} />
@@ -352,6 +415,76 @@ export function ApplyPage() {
                 : `Minimum ${MIN_APPLICATION_ANSWER_LENGTH} znaków. Obecnie: ${answerLength}.`}
             </p>
           </section>
+          {supportsProjectEvidence && !standardForm && (
+            <section
+              className="application-form-section space-y-4"
+              aria-labelledby="application-ai-heading"
+            >
+              <h3 id="application-ai-heading">Opisz przykład pracy z AI (opcjonalnie)</h3>
+              {canLoadAnnaExample && !submitted && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setAnswer((current) =>
+                      current.trim()
+                        ? current
+                        : "Prowadziłam rozwój narzędzi dla zespołów operacyjnych. W projekcie asystenta do zgłoszeń samodzielnie ustaliłam kryteria oceny odpowiedzi, przeanalizowałam błędy i uzgodniłam poprawki z zespołem.",
+                    );
+                    const aiAnswers = [
+                      "Projektowałam asystenta dla zespołu operacyjnego, który miał przypisywać pilność zgłoszeniom. Model zaproponował oznaczanie jako pilne wszystkich wiadomości ze słowem «awaria».",
+                      "Odrzuciłam tę regułę, bo myliła zgłoszenia o trwającej awarii z opisami już rozwiązanych problemów. Sama ustaliłam kryteria pilności i przygotowałam przykłady graniczne.",
+                      "Wzięłam 12 zanonimizowanych zgłoszeń i porównałam wskazania modelu z ocenami zespołu. Sprawdziłam rozbieżności, poprawiłam instrukcję i powtórzyłam próbę na tej samej próbce.",
+                    ];
+                    setEvidence({
+                      ...evidence,
+                      aiAnswers,
+                      ai: aiAnswers
+                        .map((value, index) => t2Questions[index] + "\n" + value)
+                        .join("\n\n"),
+                    });
+                    setConsent(false);
+                  }}
+                >
+                  Wstaw przykładowe odpowiedzi Anny
+                </Button>
+              )}
+              {evidence.ai && !evidence.aiAnswers && (
+                <p className="whitespace-pre-wrap">{evidence.ai}</p>
+              )}
+              {t2Questions.map((question, index) => (
+                <Field key={question} label={question}>
+                  <Textarea
+                    rows={2}
+                    maxLength={600}
+                    disabled={submitted}
+                    value={evidence.aiAnswers?.[index] ?? ""}
+                    onChange={(event) => {
+                      const answers = t2Questions.map((_, slot) =>
+                        slot === index ? event.target.value : (evidence.aiAnswers?.[slot] ?? ""),
+                      );
+                      setEvidence({
+                        ...evidence,
+                        aiAnswers: answers,
+                        ai: answers.some((answer) => answer.trim())
+                          ? answers
+                              .map(
+                                (answer, slot) =>
+                                  answer.trim() &&
+                                  `${t2Questions[slot]}
+${answer.trim()}`,
+                              )
+                              .filter(Boolean)
+                              .join("\n\n")
+                          : "",
+                      });
+                      setConsent(false);
+                    }}
+                  />
+                </Field>
+              ))}
+            </section>
+          )}
           <div className="application-form-section application-submit">
             <label className="application-consent">
               <Checkbox
@@ -387,7 +520,9 @@ export function ApplyPage() {
                 disabled={submitted}
                 variant="outline"
                 onClick={() => {
-                  if (run({ type: "draft", jobId: job.id, notes, generated, answer }))
+                  if (
+                    run({ type: "draft", jobId: job.id, notes, generated, answer, projectEvidence })
+                  )
                     setMessage("Szkic został zapisany.");
                 }}
               >
@@ -418,13 +553,27 @@ export function ApplicationsPage({ employer = false }: { employer?: boolean }) {
   const applications = state.applications.filter(
     (x) =>
       (employer ? x.companyId === person.companyId : x.candidateId === person.id) &&
+      !(x.candidateId === "candidate-anna" && x.stage === "withdrawn") &&
       `${x.candidateName} ${x.jobTitle}`
         .toLocaleLowerCase("pl")
         .includes(query.toLocaleLowerCase("pl")),
   );
   return (
     <>
-      <PageTitle>{employer ? "Kandydaci" : "Moje aplikacje"}</PageTitle>
+      <PageTitle
+        action={
+          employer && (
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              to="/app/kandydaci/case-forge?widok=sesja"
+            >
+              Sesja testowa · 6 kandydatów
+            </Link>
+          )
+        }
+      >
+        {employer ? "Kandydaci" : "Moje aplikacje"}
+      </PageTitle>
       {params.has("wyslano") && (
         <Notice>
           <CheckCircle2 className="inline size-5" /> Aplikacja została wysłana.

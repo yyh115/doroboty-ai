@@ -347,7 +347,7 @@ export function JobPage() {
   if (!job) return <NotFound />;
   const saved = state.saved.some((x) => x.candidateId === person?.id && x.jobId === job.id);
   const submitted = state.applications.find(
-    (x) => x.candidateId === person?.id && x.jobId === job.id,
+    (x) => x.candidateId === person?.id && x.jobId === job.id && x.stage !== "withdrawn",
   );
   const related = publishedJobs(state)
     .filter((x) => x.id !== job.id)

@@ -16,6 +16,8 @@ import {
 } from "./workspace";
 import { EmployerJobs, EmployerJobEditor, CompanyEditor } from "./employer";
 import { SettingsPage, PrivacyPage } from "./settings";
+import { CaseForgeCandidateStudy } from "./case-forge-candidate-study";
+import { CaseForge } from "./case-forge";
 import { CasePage } from "./case";
 function AppRoutes() {
   return (
@@ -25,6 +27,7 @@ function AppRoutes() {
         <Route path="oferty" element={<JobsPage />} />
         <Route path="oferty/:slug" element={<JobPage />} />
         <Route path="firmy/:slug" element={<CompanyPage />} />
+        <Route path="case-forge/proba-formularza" element={<CaseForgeCandidateStudy />} />
         <Route path="metodologia" element={<MethodologyPage />} />
         <Route path="polityka-prywatnosci" element={<PrivacyPage />} />
         <Route path="auth/:mode" element={<PersonPicker />} />
@@ -122,6 +125,14 @@ function AppRoutes() {
           element={
             <RequireRole role="employer">
               <ApplicationsPage employer />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="app/kandydaci/case-forge"
+          element={
+            <RequireRole role="employer">
+              <CaseForge />
             </RequireRole>
           }
         />

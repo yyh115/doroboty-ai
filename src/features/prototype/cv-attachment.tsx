@@ -39,6 +39,27 @@ export function CvAttachment({
     ) : (
       <p className="whitespace-pre-wrap text-sm leading-relaxed">{fallbackText}</p>
     );
+  return (
+    <PdfCvAttachment
+      filename={filename}
+      layout={layout}
+      preview={preview}
+      contextLabel={contextLabel}
+    />
+  );
+}
+
+export function PdfCvAttachment({
+  filename,
+  layout = "row",
+  preview = false,
+  contextLabel = "CV z momentu aplikowania",
+}: {
+  filename: string;
+  layout?: "stack" | "row";
+  preview?: boolean;
+  contextLabel?: string;
+}) {
   const href = `${import.meta.env.BASE_URL}cv/${filename}`;
   return (
     <div className="cv-attachment">

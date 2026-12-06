@@ -1,3 +1,4 @@
+import { fieldLabels, t2Question, t2Questions } from "./case-forge-data";
 import type { ReactNode, Ref } from "react";
 import { BackLink } from "@/components/back-link";
 import { ProcessTimeline } from "@/components/process-timeline";
@@ -24,7 +25,15 @@ export function ApplicationRecord({
 }: {
   application: Pick<
     Application,
-    "candidateId" | "candidateName" | "jobTitle" | "stage" | "answer" | "cv" | "score" | "summary"
+    | "projectEvidence"
+    | "candidateId"
+    | "candidateName"
+    | "jobTitle"
+    | "stage"
+    | "answer"
+    | "cv"
+    | "score"
+    | "summary"
   >;
   companyName: string;
   audience: "candidate" | "employer";
@@ -37,6 +46,7 @@ export function ApplicationRecord({
   const title = candidate ? application.jobTitle : application.candidateName;
   const context = candidate ? application.candidateName : application.jobTitle;
   const submitted = history[0];
+  const evidence = application.projectEvidence;
   return (
     <article className="recruiting-record">
       <header className="recruiting-header">
@@ -75,6 +85,49 @@ export function ApplicationRecord({
                 <>
                   <h3>Przesłana aplikacja</h3>
                   <p>{application.answer}</p>
+                  {evidence && (
+                    <>
+                      {(evidence.own || evidence.team || evidence.example) && (
+                        <>
+                          <h3>Opis projektu i wkład</h3>
+                          <dl>
+                            {[evidence.own, evidence.team, evidence.example].map(
+                              (value, index) =>
+                                value && (
+                                  <div key={fieldLabels[index]}>
+                                    <dt className="font-semibold">{fieldLabels[index]}</dt>
+                                    <dd>{value}</dd>
+                                  </div>
+                                ),
+                            )}
+                          </dl>
+                        </>
+                      )}
+                      {evidence.form !== "standard" && (
+                        <>
+                          <h3>Sprawdzenie wyniku AI</h3>
+                          {evidence.aiAnswers?.some((answer) => answer.trim()) ? (
+                            <dl className="space-y-3">
+                              {evidence.aiAnswers.map(
+                                (answer, index) =>
+                                  answer.trim() && (
+                                    <div key={t2Questions[index]}>
+                                      <dt className="font-semibold">{t2Questions[index]}</dt>
+                                      <dd className="whitespace-pre-wrap">{answer}</dd>
+                                    </div>
+                                  ),
+                              )}
+                            </dl>
+                          ) : (
+                            <>
+                              <p>{t2Question}</p>
+                              <p>{evidence.ai || "Brak odpowiedzi na pytania opcjonalne."}</p>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </>
+                  )}
                 </>
               ),
             },

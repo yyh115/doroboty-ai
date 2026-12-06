@@ -25,10 +25,15 @@ for (const [name, filename] of [
 ]) {
   test(`${name} has the same local PDF in profile, application and employer detail`, async ({
     page,
+    baseURL,
   }) => {
+    const localOrigin = new URL(baseURL!).origin;
     const external: string[] = [];
     page.on("request", (request) => {
-      if (!request.url().startsWith("http://127.0.0.1:3106")) external.push(request.url());
+      const url = new URL(request.url());
+      if ((url.protocol === "http:" || url.protocol === "https:") && url.origin !== localOrigin) {
+        external.push(url.href);
+      }
     });
     await choose(page, name);
     await page.goto("/#/app/profil");
@@ -167,7 +172,7 @@ test("another company cannot see or change a candidate application", async ({ pa
   await page.goto("/#/app/kandydaci/application-example");
   await expect(page.getByRole("heading", { name: "Nie znaleziono strony" })).toBeVisible();
 });
-test("candidate withdrawal is confirmed and terminal", async ({ page }) => {
+test("candidate can apply again while the withdrawn record stays terminal", async ({ page }) => {
   await application(page);
   await page.getByRole("link", { name: "AI Product Manager", exact: true }).click();
   await page.getByRole("button", { name: "Wycofaj aplikację", exact: true }).click();
@@ -177,6 +182,22 @@ test("candidate withdrawal is confirmed and terminal", async ({ page }) => {
   await page.getByRole("button", { name: "Potwierdź wycofanie", exact: true }).click();
   await page.reload();
   await expect(page.locator(".record-stage")).toHaveText("Wycofana");
+  const withdrawnUrl = page.url();
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await page
+    .getByLabel("Dlaczego pasujesz do tej roli?")
+    .fill("Ponownie aplikuję po dopracowaniu przykładu projektu i doprecyzowaniu mojego wkładu.");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await expect(page).toHaveURL(/aplikacje\?wyslano/);
+  await page.reload();
+  await expect(page.getByRole("link", { name: "AI Product Manager", exact: true })).toHaveCount(1);
+  await page.goto(withdrawnUrl);
+  await expect(page.locator(".record-stage")).toHaveText("Wycofana");
+  await choose(page, "Karolina Wiśniewska");
+  await page.getByRole("link", { name: "Kandydaci", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Anna Kowalska", exact: true })).toHaveCount(1);
+  await expect(page.getByText("Scenariusz testowy · Marta Wilk")).toHaveCount(0);
 });
 test("profile changes do not rewrite a submitted application snapshot", async ({ page }) => {
   await application(page);
@@ -370,7 +391,9 @@ for (const width of [1440, 375]) {
     const form = page.locator("main form");
     const answer = page.getByLabel("Dlaczego pasujesz do tej roli?");
     await expect(answer).toHaveValue(draft.answer);
-    await expect(form.getByRole("textbox")).toHaveCount(1);
+    await expect(form.getByRole("textbox")).toHaveCount(4);
+    await expect(form.getByRole("textbox", { name: /co zaproponował model/i })).toBeVisible();
+    await expect(form.getByRole("textbox", { name: "Co zrobiłeś samodzielnie?" })).toBeVisible();
     await expect(page.getByLabel("Twoje notatki do aplikacji (opcjonalnie)")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Przygotuj propozycję z AI" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Użyj propozycji" })).toHaveCount(0);
@@ -390,6 +413,11 @@ for (const width of [1440, 375]) {
     ).toBe(true);
     await answer.focus();
     await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("button", { name: "Wstaw przykładowe odpowiedzi Anny" }),
+    ).toBeFocused();
+    await page.getByLabel("Jak sprawdziłeś wynik?").focus();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("checkbox")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Wyślij aplikację", exact: true })).toBeFocused();
@@ -397,9 +425,7 @@ for (const width of [1440, 375]) {
     await expect(page.getByRole("button", { name: "Zapisz szkic", exact: true })).toBeFocused();
     const editedAnswer = "Moja poprawiona odpowiedź opisuje doświadczenie potrzebne w tej roli.";
     await answer.fill(editedAnswer);
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Tab");
+    await page.getByRole("button", { name: "Zapisz szkic", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("status")).toHaveText("Szkic został zapisany.");
     expect(
@@ -407,7 +433,11 @@ for (const width of [1440, 375]) {
         (key) => JSON.parse(localStorage.getItem(key)!).drafts.at(-1),
         STORAGE_KEY,
       ),
-    ).toEqual({ ...draft, answer: editedAnswer });
+    ).toEqual({
+      ...draft,
+      answer: editedAnswer,
+      projectEvidence: { own: "", team: "", example: "", ai: "", form: "question" },
+    });
     await page.reload();
     await expect(answer).toHaveValue(editedAnswer);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -417,7 +447,7 @@ for (const width of [1440, 375]) {
       path: `artifacts/application-simplified-${width}.png`,
       fullPage: true,
     });
-    await answer.focus();
+    await page.getByLabel("Jak sprawdziłeś wynik?").focus();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
     await page.keyboard.press("Tab");
@@ -993,5 +1023,48 @@ test("candidate snapshot supports custom CV and long content at desktop and mobi
   await page.getByRole("tab", { name: "Odpowiedź", exact: true }).click();
   await expect(page.getByRole("tabpanel", { name: "Odpowiedź", exact: true })).toContainText(
     record.answer,
+  );
+});
+
+test("Anna submits project and AI evidence through the standard offer form", async ({ page }) => {
+  await choose(page, "Anna Kowalska");
+  await page.goto("/#/aplikuj/ai-product-manager");
+  await page
+    .getByLabel("Dlaczego pasujesz do tej roli?")
+    .fill(
+      "Przygotowałam kryteria odbioru prototypu i sprawdziłam je na przykładowych przypadkach.",
+    );
+  const ai = "Odrzuciłam błędną odpowiedź i potwierdziłam poprawkę na pięciu przypadkach.";
+  await expect(page.getByLabel("Twój wkład w projekt")).toHaveCount(0);
+  await page.getByLabel(/co zaproponował model/i).fill(ai);
+  await page.getByLabel("Co zrobiłeś samodzielnie?").fill("Odrzuciłam błędną sugestię.");
+  await page.getByLabel("Jak sprawdziłeś wynik?").fill("Porównałam pięć przypadków.");
+  await page.getByRole("button", { name: "Zapisz szkic", exact: true }).click();
+  await page.reload();
+  await expect(page.getByLabel(/co zaproponował model/i)).toHaveValue(ai);
+  await expect(page.getByLabel("Co zrobiłeś samodzielnie?")).toHaveValue(
+    "Odrzuciłam błędną sugestię.",
+  );
+  await expect(page.getByLabel("Jak sprawdziłeś wynik?")).toHaveValue(
+    "Porównałam pięć przypadków.",
+  );
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Wyślij aplikację", exact: true }).click();
+  await page.getByRole("link", { name: "AI Product Manager", exact: true }).click();
+  const id = page.url().split("/").pop();
+  await choose(page, "Karolina Wiśniewska");
+  await page.getByRole("link", { name: "Kandydaci", exact: true }).click();
+  await expect(page.getByText("Scenariusz testowy · Marta Wilk")).toHaveCount(0);
+  await page.getByRole("link", { name: "Anna Kowalska", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/app/kandydaci/${id}$`));
+  await expect(page.getByRole("heading", { name: "Anna Kowalska", exact: true })).toBeVisible();
+  await expect(page.getByText(ai)).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Porównaj karty tego zgłoszenia/ })).toHaveCount(
+    0,
+  );
+  await page.getByRole("tab", { name: "CV", exact: true }).click();
+  await expect(page.getByRole("link", { name: /Otwórz CV/ })).toHaveAttribute(
+    "href",
+    /anna-kowalska-cv-v1\.pdf$/,
   );
 });
