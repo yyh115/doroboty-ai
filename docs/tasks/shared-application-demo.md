@@ -17,3 +17,7 @@ Netlify runs the normal Vite build with shared mode enabled by `netlify.toml`. T
 Set `DOROBOTY_DEMO_ANNA_PASSWORD` and `DOROBOTY_DEMO_KAROLINA_PASSWORD` as runtime secrets in the Netlify environment for the target deploy. Both roles use synthetic data. The hosted endpoint configures a Netlify rate limit of 100 requests per IP and domain per minute. Verify the rate limit, role access, and full journey on the deployed preview before promotion. Browser Basic authentication remains a test access method without application-managed sign-out.
 
 The local file is independent of the hosted database. A new Netlify Database starts with the repository's synthetic fixtures. Stop before deploying if the intended release needs to retain state from an existing rehearsal and agree an import strategy first.
+
+## Deploy Preview verification
+
+Use fresh browser sessions and fictional submissions. Confirm that HTTPS and the platform access gate are active. Sign in as Anna and send an application, then sign in as Karolina in a separate session, open the submission and change its stage. Reload both sessions. Confirm that the recruiter note appears only in the recruiter view and verify the configured request limit in the preview.
