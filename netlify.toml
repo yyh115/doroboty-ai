@@ -6,6 +6,10 @@
 
 [build.environment]
   NODE_VERSION = "24"
+
+# Production serves the local browser scenario so reviewers need no credentials.
+# Deploy Previews keep the password-protected shared demo for live sessions.
+[context.deploy-preview.environment]
   DOROBOTY_NETLIFY_BUILD = "1"
 
 [functions]
