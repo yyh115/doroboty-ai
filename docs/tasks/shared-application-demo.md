@@ -12,7 +12,7 @@ Two isolated Chrome contexts completed Anna's submission and Karolina's stage up
 
 ## Netlify build
 
-Netlify runs the normal Vite build with shared mode enabled by `netlify.toml`. The built app reads and writes through `/__shared-demo`. The Netlify Function uses the same role access and domain rules as the local server. It locks the scenario row during each write so parallel changes cannot overwrite each other. Netlify applies the SQL migration when provisioning the database.
+Netlify runs the normal Vite build. `netlify.toml` enables shared mode for Deploy Previews only; production serves the local browser scenario (see [Netlify production in local mode](netlify-production-local-mode.md)). The built app reads and writes through `/__shared-demo`. The Netlify Function uses the same role access and domain rules as the local server. It locks the scenario row during each write so parallel changes cannot overwrite each other. Netlify applies the SQL migration when provisioning the database.
 
 Set `DOROBOTY_DEMO_ANNA_PASSWORD` and `DOROBOTY_DEMO_KAROLINA_PASSWORD` as runtime secrets in the Netlify environment for the target deploy. Both roles use synthetic data. The hosted endpoint configures a Netlify rate limit of 100 requests per IP and domain per minute. Verify the rate limit, role access, and full journey on the deployed preview before promotion. Browser Basic authentication remains a test access method without application-managed sign-out.
 
