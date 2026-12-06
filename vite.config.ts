@@ -8,6 +8,9 @@ import { sharedDemo } from "./server/shared-demo";
 export default defineConfig(({ command, isPreview }) => ({
   plugins: [react(), tailwindcss(), sharedDemo()],
   define: {
+    __NETLIFY_DEMO__: JSON.stringify(
+      command === "build" && process.env.DOROBOTY_NETLIFY_BUILD === "1",
+    ),
     __SHARED_DEMO__: JSON.stringify(
       (command === "serve" && !isPreview && Boolean(process.env.DOROBOTY_DEMO_STATE)) ||
         (command === "build" && process.env.DOROBOTY_NETLIFY_BUILD === "1"),

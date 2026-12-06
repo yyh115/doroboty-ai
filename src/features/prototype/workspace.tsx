@@ -18,6 +18,8 @@ import { MatchScore } from "./match-score";
 import { RecruitingApplication } from "./recruiting-application";
 import { CandidateApplication } from "./candidate-application";
 
+declare const __NETLIFY_DEMO__: boolean;
+
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="field">
@@ -37,6 +39,36 @@ export function PersonPicker() {
       ? state.people.filter((person) => person.role === audience)
       : state.people;
   const safeNext = next && /^\/(?!\/)/.test(next) && !next.startsWith("/auth") ? next : null;
+  if (__NETLIFY_DEMO__)
+    return (
+      <section className="prototype-section max-w-md">
+        {currentPerson(state) ? (
+          <form method="post" action="/__shared-demo?logout=1">
+            <h1>Moje konto testowe</h1>
+            <p className="my-4">{currentPerson(state)?.name}</p>
+            <Button type="submit">Wyloguj się</Button>
+          </form>
+        ) : (
+          <form method="post" action="/__shared-demo?login=1" className="space-y-4">
+            <h1>Zaloguj się do demo</h1>
+            {params.has("blad") && <p role="alert">Sprawdź nazwę użytkownika i hasło.</p>}
+            <Field label="Użytkownik">
+              <Input name="username" autoComplete="username" required maxLength={100} />
+            </Field>
+            <Field label="Hasło">
+              <Input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                maxLength={256}
+              />
+            </Field>
+            <Button type="submit">Zaloguj się</Button>
+          </form>
+        )}
+      </section>
+    );
   if (sharedDemo)
     return currentPerson(state) ? (
       <Navigate to="/app" replace />

@@ -15,7 +15,7 @@ function browserStorage(): StoragePort | null {
 function useStore() {
   const [loaded] = useState(() => readState(__SHARED_DEMO__ ? null : browserStorage()));
   const [state, setState] = useState(loaded.state);
-  const [issue, setIssue] = useState(loaded.issue);
+  const [issue, setIssue] = useState(__SHARED_DEMO__ ? "" : loaded.issue);
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(loaded.blocked);
   const latest = useRef(state);
@@ -53,6 +53,15 @@ function useStore() {
       const request = ++revision.current;
       try {
         const response = await fetch("/__shared-demo", { signal: AbortSignal.timeout(5000) });
+        if (response.status === 401) {
+          if (active && request === revision.current && latest.current.activePersonId) {
+            const next = { ...latest.current, activePersonId: null, applications: [] };
+            latest.current = next;
+            setState(next);
+            setIssue("Sesja wygasła. Zaloguj się ponownie.");
+          }
+          return;
+        }
         if (!response.ok) throw new Error();
         const snapshot: SharedSnapshot = await response.json();
         if (active && request === revision.current) {

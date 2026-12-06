@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { getDatabase } from "@netlify/database";
 import { initialState, stateSchema, transition } from "../../src/features/prototype/model";
 import { applicationAction, applicationSnapshot, roleFor } from "../../server/shared-applications";
@@ -9,10 +10,42 @@ export const config = {
 
 const maxBytes = 256_000;
 const headers = { "Cache-Control": "no-store" };
+const sessionName = "__Host-doroboty-demo";
+const sessionLifetime = 3600;
+const sessionFlags = "Path=/; Secure; HttpOnly; SameSite=Lax";
 let database: ReturnType<typeof getDatabase> | undefined;
 
 function json(status: number, body: unknown) {
   return Response.json(body, { status, headers });
+}
+
+function signature(value: string, key: string) {
+  return createHmac("sha256", key).update(value).digest("base64url");
+}
+
+function signedInPerson(request: Request, key: string) {
+  const cookie = (request.headers.get("cookie") ?? "")
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(sessionName + "="));
+  const [person, expiry, proof, extra] = (cookie?.slice(sessionName.length + 1) ?? "").split(".");
+  if (
+    (person !== "candidate-anna" && person !== "employer-brightlabs") ||
+    !/^\d+$/.test(expiry ?? "") ||
+    Number(expiry) <= Math.floor(Date.now() / 1000) ||
+    !/^[\w-]{43}$/.test(proof ?? "") ||
+    extra !== undefined
+  )
+    return null;
+
+  const expected = signature(person + "." + expiry, key);
+  return timingSafeEqual(Buffer.from(proof), Buffer.from(expected)) ? person : null;
+}
+
+function redirect(location: string, cookie?: string) {
+  const responseHeaders = new Headers({ ...headers, Location: location });
+  if (cookie) responseHeaders.set("Set-Cookie", cookie);
+  return new Response(null, { status: 303, headers: responseHeaders });
 }
 
 export default async function sharedDemo(request: Request) {
@@ -21,15 +54,48 @@ export default async function sharedDemo(request: Request) {
   if (!anna || !karolina || anna.length < 16 || karolina.length < 16 || anna === karolina)
     return json(503, { message: "Demo nie jest skonfigurowane." });
 
-  const person = roleFor(request.headers.get("authorization") ?? "", anna, karolina);
-  if (!person)
-    return new Response("Zaloguj się do demo.", {
-      status: 401,
-      headers: { ...headers, "WWW-Authenticate": 'Basic realm="DoRoboty demo"' },
-    });
+  const url = new URL(request.url);
+  const origin = request.headers.get("origin");
+  if (
+    request.method === "POST" &&
+    ((origin && origin !== url.origin) || request.headers.get("sec-fetch-site") === "cross-site")
+  )
+    return json(403, { message: "Żądanie spoza demo." });
 
-  if (request.method === "GET" && new URL(request.url).searchParams.get("login") === "1")
-    return new Response(null, { status: 303, headers: { ...headers, Location: "/#/app" } });
+  const key = JSON.stringify([anna, karolina]);
+  if (request.method === "POST" && url.searchParams.has("logout"))
+    return redirect("/#/auth/sign-in", sessionName + "=; Max-Age=0; " + sessionFlags);
+
+  if (request.method === "POST" && url.searchParams.has("login")) {
+    if (!request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded"))
+      return json(415, { message: "Użyj formularza logowania." });
+    const text = await request.text();
+    if (text.length > 4096) return json(413, { message: "Formularz jest za duży." });
+    const fields = new URLSearchParams(text);
+    const credentials = Buffer.from(
+      (fields.get("username") ?? "") + ":" + (fields.get("password") ?? ""),
+    ).toString("base64");
+    const role = roleFor("Basic " + credentials, anna, karolina);
+    if (!role) return redirect("/#/auth/sign-in?blad=1");
+
+    const expires = Math.floor(Date.now() / 1000) + sessionLifetime;
+    const value = role + "." + expires;
+    return redirect(
+      "/#/app",
+      sessionName +
+        "=" +
+        value +
+        "." +
+        signature(value, key) +
+        "; Max-Age=" +
+        sessionLifetime +
+        "; " +
+        sessionFlags,
+    );
+  }
+
+  const person = signedInPerson(request, key);
+  if (!person) return json(401, { message: "Zaloguj się do demo." });
 
   if (request.method !== "GET" && request.method !== "POST")
     return json(405, { message: "Ta metoda jest niedostępna." });
