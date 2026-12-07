@@ -97,6 +97,15 @@ function LocalMap({ jobs }: { jobs: JobWithCompany[] }) {
   );
 }
 export function JobsPage() {
+  useEffect(() => {
+    let mounted = true;
+    void import("./event-scout").then(({ captureListingPageview }) => {
+      if (mounted) captureListingPageview();
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const { state } = usePrototype();
   const person = currentPerson(state);
   const [params, setParams] = useSearchParams();
@@ -224,6 +233,7 @@ export function JobsPage() {
                 key={key}
                 className={cn("pp-category-tab", (filters.category ?? "") === key && "pp-selected")}
                 aria-pressed={(filters.category ?? "") === key}
+                data-event-scout={key === "" ? "all-offers" : undefined}
                 onClick={() => change("category", key)}
               >
                 <span>
