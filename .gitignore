@@ -10,3 +10,4 @@ artifacts/
 npm-debug.log*
 
 .netlify/
+.env

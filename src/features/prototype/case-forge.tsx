@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePostHog } from "@posthog/react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { BackLink } from "@/components/back-link";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -17,6 +18,7 @@ const variants = [
 ] as const satisfies readonly { id: CardView; label: string }[];
 
 export function CaseForge() {
+  const posthog = usePostHog();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const study = params.get("widok") === "sesja";
@@ -80,7 +82,14 @@ export function CaseForge() {
                 profile={marta}
                 view={variant}
                 example={marta.example}
-                onSave={(review) => setResults((previous) => ({ ...previous, [variant]: review }))}
+                onSave={(review) => {
+                  posthog?.capture("case_review_saved", {
+                    decision: review.action,
+                    card_variant: variant,
+                    changed_decision: review.firstAction !== review.action,
+                  });
+                  setResults((previous) => ({ ...previous, [variant]: review }));
+                }}
                 status={
                   result && (
                     <p>

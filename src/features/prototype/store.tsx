@@ -1,5 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { initialState, transition, type Action, type Application, type State } from "./model";
+import { usePostHog } from "@posthog/react";
+import {
+  currentPerson,
+  initialState,
+  transition,
+  type Action,
+  type Application,
+  type State,
+} from "./model";
 import { parseState, readState, saveState, type StoragePort } from "./storage";
 declare const __SHARED_DEMO__: boolean;
 type SharedSnapshot = { person: string; applications: Application[] };
@@ -18,6 +26,12 @@ function useStore() {
   const [issue, setIssue] = useState(loaded.issue);
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(loaded.blocked);
+  const posthog = usePostHog();
+  const activePerson = currentPerson(state);
+  const activePersonId = activePerson?.id;
+  const activePersonName = activePerson?.name;
+  const activePersonRole = activePerson?.role;
+  const identifiedPersonId = useRef<string | null>(null);
   const latest = useRef(state);
   function commit(next: State, replace = false) {
     latest.current = next;
@@ -44,6 +58,22 @@ function useStore() {
     latest.current = next;
     setState(next);
   }
+
+  useEffect(() => {
+    const previousPersonId = identifiedPersonId.current;
+
+    if (!activePersonId) {
+      if (previousPersonId) {
+        posthog?.reset();
+        identifiedPersonId.current = null;
+      }
+      return;
+    }
+
+    if (previousPersonId && previousPersonId !== activePersonId) posthog?.reset();
+    posthog?.identify(activePersonId, { name: activePersonName, role: activePersonRole });
+    identifiedPersonId.current = activePersonId;
+  }, [activePersonId, activePersonName, activePersonRole, posthog]);
 
   useEffect(() => {
     if (!__SHARED_DEMO__) return;

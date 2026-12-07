@@ -2,6 +2,7 @@ import { t2Questions } from "./case-forge-data";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { CheckCircle2, FileText } from "lucide-react";
+import { usePostHog } from "@posthog/react";
 import { ConfettiBurst, type ConfettiOrigin } from "@/components/confetti-burst";
 import { BackLink } from "@/components/back-link";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { CvAttachment } from "./cv-attachment";
 import { MatchScore } from "./match-score";
 import { RecruitingApplication } from "./recruiting-application";
 import { CandidateApplication } from "./candidate-application";
+import { logPrototypeInfo } from "@/lib/posthog-logger";
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -150,6 +152,7 @@ export function WorkspaceHome() {
 }
 export function ProfilePage({ preview = false }: { preview?: boolean }) {
   const { state, run } = usePrototype();
+  const posthog = usePostHog();
   const person = currentPerson(state)!;
   const [message, setMessage] = useState("");
   function save(e: FormEvent<HTMLFormElement>) {
@@ -165,8 +168,10 @@ export function ProfilePage({ preview = false }: { preview?: boolean }) {
           location: String(data.get("location")),
         },
       })
-    )
+    ) {
+      posthog?.capture("profile_saved");
       setMessage("Profil został zapisany.");
+    }
   }
   return (
     <>
@@ -241,6 +246,7 @@ export function SavedPage() {
 export function ApplyPage() {
   const { slug } = useParams();
   const { state, run, runApplication } = usePrototype();
+  const posthog = usePostHog();
   const person = currentPerson(state)!;
   const navigate = useNavigate();
   const job = publishedJobs(state).find((x) => x.slug === slug);
@@ -323,6 +329,14 @@ export function ApplyPage() {
         projectEvidence,
       })
     ) {
+      const applicationLogAttributes = {
+        job_id: job!.id,
+        job_category: job!.category,
+        form_variant: projectEvidence?.form ?? "standard",
+        includes_project_evidence: Boolean(projectEvidence?.ai.trim()),
+      };
+      posthog?.capture("application_submitted", applicationLogAttributes);
+      logPrototypeInfo("application submitted", applicationLogAttributes);
       submittedOnce.current = true;
       setSubmitted(true);
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -522,8 +536,14 @@ ${answer.trim()}`,
                 onClick={() => {
                   if (
                     run({ type: "draft", jobId: job.id, notes, generated, answer, projectEvidence })
-                  )
+                  ) {
+                    posthog?.capture("application_draft_saved", {
+                      job_id: job.id,
+                      form_variant: projectEvidence?.form ?? "standard",
+                      includes_project_evidence: Boolean(projectEvidence?.ai.trim()),
+                    });
                     setMessage("Szkic został zapisany.");
+                  }
                 }}
               >
                 Zapisz szkic
