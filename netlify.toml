@@ -14,3 +14,17 @@
 
 [functions]
   node_bundler = "esbuild"
+
+# SAMEORIGIN keeps the in-app CV preview iframe working while blocking third-party framing.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "SAMEORIGIN"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+
+# Vite emits content-hashed file names under /assets, so they never change in place.
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
